@@ -13,7 +13,7 @@ export default function Menu() {
         key: "GPU Product Selector",
         title: "GPU Product Selector",
         path: "/tools/gpuözellikleri.html",
-        desc: "Yapay zeka, render veya HPC projelerinize en uygun GPU’yu seçin. Performans, VRAM, güç tüketimi ve fiyat dengesini tek ekranda karşılaştırın.",
+        desc: "Yapay zeka, render veya HPC projelerinize en uygun GPU’yu seçin. Performans,",
       },
       {
         key: "network.html",
