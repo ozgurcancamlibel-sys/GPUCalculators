@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>LLM VRAM & Performance Calculator (HTML v4)</title>
+<style>
+  :root{ --bg:#040714; --card:rgba(10,12,20,.72); --muted:#9fb1d4; --text:#eef3ff; --accent:#7df9ff; --warn:#ff6b6b; --ok:#7ee787; --border:#1b2440; }
+  *{ box-sizing:border-box; }
+  html,body{ height:100%; }
+  body{ margin:0; font-family:Inter,system-ui,Segoe UI,Roboto,Helvetica,Arial,sans-serif; background:var(--bg); color:var(--text); overflow-x:hidden; }
+
+  /* SPACE BACKDROP */
+  #starfield{ position:fixed; inset:0; z-index:-2; background:radial-gradient(1200px 800px at 10% 20%, #0b1b4b 0%, transparent 55%), radial-gradient(900px 700px at 90% 80%, #1a0b3a 0%, transparent 60%); }
+  .nebula{ position:fixed; inset:-10%; background:conic-gradient(from 120deg at 60% 40%, rgba(125,249,255,.18), rgba(140,82,255,.15), rgba(255,105,180,.12), rgba(125,249,255,.18)); filter: blur(80px); animation: drift 60s linear infinite; mix-blend-mode:screen; z-index:-1; }
+  @keyframes drift{ 0%{ transform:translate3d(0,0,0) rotate(0deg) scale(1);} 50%{ transform:translate3d(2%, -1%, 0) rotate(180deg) scale(1.02);} 100%{ transform:translate3d(0,0,0) rotate(360deg) scale(1);} }
+  .stars{ position:fixed; inset:0; background-image: radial-gradient(2px 2px at 20% 30%, rgba(255,255,255,.7), transparent), radial-gradient(1px 1px at 80% 70%, rgba(255,255,255,.5), transparent), radial-gradient(1.5px 1.5px at 40% 80%, rgba(255,255,255,.4), transparent), radial-gradient(1px 1px at 60% 20%, rgba(255,255,255,.6), transparent); animation: twinkle 10s ease-in-out infinite; opacity:.6; z-index:-1; }
+  @keyframes twinkle{ 0%,100%{ opacity:.6 } 50%{ opacity:.9 } }
+
+  /* LAYOUT */
+  .wrap{ max-width:1360px; margin:auto; padding:24px; }
+  .header{ display:flex; align-items:center; gap:16px; margin-bottom:10px; }
+  .logo{ width:86px; height:86px; border-radius:12px; background:#0b1024; border:1px solid var(--border); display:flex; align-items:center; justify-content:center; overflow:hidden; }
+  .logo img{ max-width:100%; max-height:100%; display:block; }
+  h1{ font-size:1.9rem; margin:0; letter-spacing:.3px; }
+  p.lead{ margin:.35rem 0 .9rem 0; color:var(--muted); }
+
+  .grid{ display:grid; grid-template-columns:1fr; gap:12px; }
+  @media(min-width:1140px){ .grid{ grid-template-columns:1fr 1fr 1fr; } }
+  .card{ background:var(--card); border:1px solid var(--border); border-radius:16px; padding:16px; box-shadow:0 20px 50px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.03); backdrop-filter: blur(10px); }
+  .card h2{ font-size:1rem; margin:0 0 .5rem 0; }
+  label{ font-size:.85rem; display:block; margin:.35rem 0 .15rem; color:#d7e1ff; }
+  select,input[type=number]{ width:100%; padding:10px 12px; background:rgba(10,14,28,.9); color:var(--text); border:1px solid #253058; border-radius:12px; }
+  .row{ display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .row3{ display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; }
+  .kv{ display:flex; justify-content:space-between; align-items:center; padding:6px 0; font-size:.9rem; }
+  .muted{ color:var(--muted); font-size:.82rem; }
+  .warn{ color:var(--warn); font-weight:600; }
+  .ok{ color:var(--ok); font-weight:600; }
+  .hr{ height:1px; background:#253058; margin:10px 0; }
+  .switch{ display:flex; gap:8px; align-items:center; margin-top:8px; }
+  input[type=checkbox]{ transform:scale(1.1); }
+  .footer{ text-align:center; color:#a8b3c7; font-size:.75rem; margin:18px 0 8px; }
+  .tag{ display:inline-block; padding:2px 8px; border-radius:999px; background:rgba(12,18,34,.9); border:1px solid #22305e; color:#cfe3ff; font-size:.72rem; margin:0 6px 6px 0; }
+  .btn{ padding:9px 13px; background:linear-gradient(180deg, #142048, #0d142d); border:1px solid #22305e; color:#d9e7ff; border-radius:12px; cursor:pointer; box-shadow:0 8px 20px rgba(0,0,0,.35); }
+  .btn:hover{ filter:brightness(1.08); }
+  table{ width:100%; border-collapse:collapse; font-size:.85rem; }
+  th,td{ padding:6px 8px; border-bottom:1px solid #22305e; text-align:left; }
+  .glow{ box-shadow:0 0 0 1px rgba(125,249,255,.15), 0 0 30px rgba(125,249,255,.12) inset; }
+</style>
+</head>
+<body>
+<div id="starfield"></div>
+<div class="nebula"></div>
+<div class="stars"></div>
+
+<div class="wrap">
+  <div class="header">
+    <div class="logo" id="logoBox"><img id="logoImg" alt="logo"/></div>
+    <div>
+      <h1>LLM VRAM & Performance Calculator</h1>
+      <p class="lead">Prefill/Decode ayrımı, MoE, dikkat varyantları, offload, NVLink/NVSwitch topolojisi, senaryo karşılaştırma ve dışa aktarım.</p>
+    </div>
+  </div>
+
+  <div class="grid">
+    <!-- GPU -->
+    <div class="card" id="card-gpu">
+      <h2>GPU</h2>
+      <label>Preset</label>
+      <select id="gpuPreset"></select>
+      <div class="row">
+        <div>
+          <label>HBM (GB)</label>
+          <input type="number" id="gpuMem" step="1" />
+        </div>
+        <div>
+          <label>HBM BW (TB/s)</label>
+          <input type="number" id="gpuHBM" step="0.01" />
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label>Compute (TFLOPS)</label>
+          <input type="number" id="gpuTF" step="1" />
+        </div>
+        <div>
+          <label>Interconnect (GB/s)</label>
+          <input type="number" id="gpuLink" step="1" />
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label># GPUs</label>
+          <input type="number" id="numGPU" step="1" min="1" />
+        </div>
+        <div>
+          <label>Utilization (0–1)</label>
+          <input type="number" id="util" step="0.05" min="0" max="1" />
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label>Topoloji</label>
+          <select id="topology">
+            <option>PCIe only</option>
+            <option>NVLink pairs</option>
+            <option>NVSwitch 8-GPU</option>
+            <option>NVL72</option>
+          </select>
+        </div>
+        <div>
+          <label>TP Efficiency (0–1)</label>
+          <input type="number" id="tpEff" step="0.05" min="0" max="1" />
+        </div>
+      </div>
+      <div class="switch"><input type="checkbox" id="tp" /><label for="tp">Tensor Parallel (shard weights)</label></div>
+      <div class="hr"></div>
+      <div class="switch"><input type="checkbox" id="offCPU" /><label for="offCPU">Offload to CPU/RAM</label></div>
+      <div class="switch"><input type="checkbox" id="offNVMe" /><label for="offNVMe">Offload to NVMe</label></div>
+      <div class="row"><div><label>Offload fraction (0–0.9)</label><input type="number" id="offPct" step="0.05" min="0" max="0.9" /></div></div>
+      <div class="hr"></div>
+      <div class="switch"><input type="checkbox" id="pagedKV" /><label for="pagedKV">Paged‑KV etkin</label></div>
+      <div class="row">
+        <div><label>Paged‑KV overhead (%)</label><input type="number" id="pagedOver" step="1" min="0" value="10"/></div>
+        <div><label>Fragmentation (%)</label><input type="number" id="fragOver" step="1" min="0" value="5"/></div>
+      </div>
+      <div class="muted" id="gpuNotes"></div>
+    </div>
+
+    <!-- MODEL -->
+    <div class="card" id="card-model">
+      <h2>Model</h2>
+      <label>Preset</label>
+      <select id="modelPreset"></select>
+      <div class="row">
+        <div><label>Params (B)</label><input type="number" id="mParams" step="1" /></div>
+        <div><label>Layers (L)</label><input type="number" id="mLayers" step="1" /></div>
+      </div>
+      <div class="row">
+        <div><label>d_model</label><input type="number" id="mDim" step="1" /></div>
+        <div><label>Heads</label><input type="number" id="mHeads" step="1" /></div>
+      </div>
+      <div class="row">
+        <div><label>Experts total</label><input type="number" id="mExpertsTotal" step="1" /></div>
+        <div><label>Experts active</label><input type="number" id="mExpertsActive" step="1" /></div>
+      </div>
+      <div class="row">
+        <div>
+          <label>Weights precision</label>
+          <select id="precision"></select>
+        </div>
+        <div>
+          <label>KV dtype</label>
+          <select id="kv"></select>
+        </div>
+      </div>
+      <div>
+        <label>Attention</label>
+        <select id="attn"></select>
+      </div>
+      <div class="row3">
+        <div><label>Batch</label><input type="number" id="batch" step="1" min="1" /></div>
+        <div><label>Seq len (S)</label><input type="number" id="seq" step="1" min="1" /></div>
+        <div><label>Gen tokens</label><input type="number" id="gen" step="1" min="1" /></div>
+      </div>
+      <div class="row"><div><label>Concurrent sessions</label><input type="number" id="sessions" step="1" min="1" /></div></div>
+    </div>
+
+    <!-- RESULTS -->
+    <div class="card" id="card-results">
+      <h2>Results & Sizing</h2>
+      <div id="results"></div>
+      <div class="hr"></div>
+      <div>
+        <span class="tag">Prefill vs Decode</span>
+        <span class="tag">MoE</span>
+        <span class="tag">Paged‑KV</span>
+        <span class="tag">Offload</span>
+        <span class="tag">Sessions</span>
+        <span class="tag">Topology</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid" style="margin-top:12px; grid-template-columns:1fr 1fr;">
+    <div class="card">
+      <h2>VRAM Breakdown</h2>
+      <div id="vram"></div>
+      <p class="muted">Allocator/graph capture/paged‑KV yönetimi ve framework overhead'leri için ayrık oran girdileri kullanıldı.</p>
+    </div>
+    <div class="card">
+      <h2>Senaryo Karşılaştırma & Dışa Aktarım</h2>
+      <div style="display:flex; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
+        <button class="btn" id="addScenario">Bu konfigi ekle</button>
+        <button class="btn" id="clearScenarios">Temizle</button>
+        <button class="btn" id="exportCSV">CSV indir</button>
+        <button class="btn" id="exportJSON">JSON indir</button>
+      </div>
+      <div class="muted" style="margin-bottom:6px;">Birden çok konfig ekleyip ana metrikleri tablo halinde kıyaslayın.</div>
+      <div id="scTableWrap"></div>
+    </div>
+  </div>
+
+  <div class="footer">LLM VRAM & Performance Calculator — HTML tek dosya sürümü (v4)</div>
+</div>
+
+<script>
+(function(){
+  // --------- LOGO (embed in code) ---------
+  const LOGO_DATA_URL = "data:image/png;base64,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"; // <- BURAYA base64 logonu yapıştır
+  const img = document.getElementById('logoImg');
+  if(LOGO_DATA_URL && LOGO_DATA_URL.includes('base64')) img.src = LOGO_DATA_URL;
+
+  // ---------- DATA ----------
+  const GPU_PRESETS = [
+    { name:"Custom", memGB:80, hbmTBs:3.0, tflops:750, interconnectGBs:900, notes:"Alanları düzenleyin", cls:"Universal" },
+    // Datacenter
+    { name:"NVIDIA H100 SXM", memGB:80, hbmTBs:3.35, tflops:1000, interconnectGBs:900, cls:"Datacenter" },
+    { name:"NVIDIA H200 SXM", memGB:141, hbmTBs:4.8, tflops:1200, interconnectGBs:900, cls:"Datacenter" },
+    { name:"NVIDIA B200 (approx)", memGB:192, hbmTBs:8.0, tflops:1800, interconnectGBs:900, cls:"Datacenter" },
+    { name:"NVIDIA A100 80GB SXM", memGB:80, hbmTBs:2.0, tflops:300, interconnectGBs:600, cls:"Datacenter" },
+    { name:"NVIDIA A100 40GB PCIe", memGB:40, hbmTBs:1.6, tflops:250, interconnectGBs:64, cls:"Datacenter" },
+    { name:"NVIDIA L40 48GB", memGB:48, hbmTBs:0.7, tflops:91, interconnectGBs:64, cls:"Datacenter" },
+    { name:"NVIDIA L40S 48GB", memGB:48, hbmTBs:0.7, tflops:181, interconnectGBs:64, cls:"Datacenter" },
+    // Workstation
+    { name:"RTX 6000 Ada 48GB", memGB:48, hbmTBs:0.96, tflops:300, interconnectGBs:64, cls:"Workstation" },
+    { name:"RTX 5000 Ada 32GB", memGB:32, hbmTBs:0.69, tflops:214, interconnectGBs:64, cls:"Workstation" },
+    { name:"RTX 4500 Ada 24GB", memGB:24, hbmTBs:0.53, tflops:144, interconnectGBs:32, cls:"Workstation" },
+    { name:"RTX 4000 Ada 20GB", memGB:20, hbmTBs:0.36, tflops:104, interconnectGBs:32, cls:"Workstation" },
+    { name:"RTX 3500 Ada 12GB", memGB:12, hbmTBs:0.27, tflops:67, interconnectGBs:16, cls:"Workstation" },
+    { name:"RTX A6000 48GB (Ampere)", memGB:48, hbmTBs:0.77, tflops:78, interconnectGBs:64, cls:"Workstation" },
+    { name:"RTX A5000 24GB (Ampere)", memGB:24, hbmTBs:0.52, tflops:40, interconnectGBs:32, cls:"Workstation" },
+    // GeForce 30
+    { name:"RTX 3090 Ti 24GB", memGB:24, hbmTBs:1.05, tflops:85, interconnectGBs:32, cls:"GeForce" },
+    { name:"RTX 3090 24GB", memGB:24, hbmTBs:0.94, tflops:70, interconnectGBs:32, cls:"GeForce" },
+    { name:"RTX 3080 Ti 12GB", memGB:12, hbmTBs:0.91, tflops:60, interconnectGBs:32, cls:"GeForce" },
+    { name:"RTX 3080 12GB", memGB:12, hbmTBs:0.91, tflops:56, interconnectGBs:32, cls:"GeForce" },
+    { name:"RTX 3080 10GB", memGB:10, hbmTBs:0.76, tflops:54, interconnectGBs:32, cls:"GeForce" },
+    { name:"RTX 3070 Ti 8GB", memGB:8, hbmTBs:0.61, tflops:42, interconnectGBs:32, cls:"GeForce" },
+    { name:"RTX 3070 8GB", memGB:8, hbmTBs:0.45, tflops:40, interconnectGBs:32, cls:"GeForce" },
+    { name:"RTX 3060 Ti 8GB", memGB:8, hbmTBs:0.45, tflops:34, interconnectGBs:16, cls:"GeForce" },
+    { name:"RTX 3060 12GB", memGB:12, hbmTBs:0.36, tflops:25, interconnectGBs:16, cls:"GeForce" },
+    { name:"RTX 3060 8GB", memGB:8, hbmTBs:0.24, tflops:22, interconnectGBs:16, cls:"GeForce" },
+    // GeForce 40
+    { name:"RTX 4090 24GB", memGB:24, hbmTBs:1.01, tflops:300, interconnectGBs:64, cls:"GeForce" },
+    { name:"RTX 4080 Super 16GB", memGB:16, hbmTBs:0.73, tflops:200, interconnectGBs:64, cls:"GeForce" },
+    { name:"RTX 4080 16GB", memGB:16, hbmTBs:0.72, tflops:190, interconnectGBs:64, cls:"GeForce" },
+    { name:"RTX 4070 Ti Super 16GB", memGB:16, hbmTBs:0.67, tflops:160, interconnectGBs:32, cls:"GeForce" },
+    { name:"RTX 4070 Ti 12GB", memGB:12, hbmTBs:0.50, tflops:140, interconnectGBs:32, cls:"GeForce" },
+    { name:"RTX 4070 Super 12GB", memGB:12, hbmTBs:0.50, tflops:120, interconnectGBs:32, cls:"GeForce" },
+    { name:"RTX 4070 12GB", memGB:12, hbmTBs:0.50, tflops:110, interconnectGBs:32, cls:"GeForce" },
+    { name:"RTX 4060 Ti 16GB", memGB:16, hbmTBs:0.29, tflops:70, interconnectGBs:16, cls:"GeForce" },
+    { name:"RTX 4060 Ti 8GB", memGB:8, hbmTBs:0.29, tflops:60, interconnectGBs:16, cls:"GeForce" },
+    { name:"RTX 4060 8GB", memGB:8, hbmTBs:0.27, tflops:45, interconnectGBs:16, cls:"GeForce" },
+    { name:"RTX 4060 16GB", memGB:16, hbmTBs:0.27, tflops:45, interconnectGBs:16, cls:"GeForce" },
+    // GeForce 50 (placeholder — güncelle)
+    { name:"RTX 5090 (specify)", memGB:24, hbmTBs:1.20, tflops:0, interconnectGBs:64, cls:"GeForce", notes:"Değerleri güncelle" },
+    { name:"RTX 5080 (specify)", memGB:20, hbmTBs:1.10, tflops:0, interconnectGBs:64, cls:"GeForce", notes:"Değerleri güncelle" }
+  ];
+
+  const MODEL_PRESETS = [
+    { name:"Custom", paramsB:70, layers:80, dModel:8192, heads:64, expertsTotal:0, expertsActive:0 },
+    // Meta / Llama
+    { name:"Llama 3.1 8B", paramsB:8, layers:32, dModel:4096, heads:32 },
+    { name:"Llama 3.1 70B", paramsB:70, layers:80, dModel:8192, heads:64 },
+    { name:"Llama 3.1 405B (approx)", paramsB:405, layers:126, dModel:12288, heads:96 },
+    // Mistral / Mixtral
+    { name:"Mistral 7B", paramsB:7, layers:32, dModel:4096, heads:32 },
+    { name:"Mixtral 8x7B", paramsB:56, layers:32, dModel:4096, heads:32, expertsTotal:8, expertsActive:2 },
+    { name:"Mixtral 8x22B (approx)", paramsB:176, layers:60, dModel:8192, heads:64, expertsTotal:8, expertsActive:2 },
+    // Qwen
+    { name:"Qwen2 0.5B", paramsB:0.5, layers:24, dModel:1536, heads:12 },
+    { name:"Qwen2 1.5B", paramsB:1.5, layers:28, dModel:2048, heads:16 },
+    { name:"Qwen2 7B", paramsB:7, layers:32, dModel:4096, heads:32 },
+    { name:"Qwen2 72B", paramsB:72, layers:80, dModel:8192, heads:64 },
+    // Google / Gemma
+    { name:"Gemma 2 2B", paramsB:2, layers:26, dModel:2304, heads:18 },
+    { name:"Gemma 2 9B", paramsB:9, layers:42, dModel:3584, heads:28 },
+    { name:"Gemma 2 27B", paramsB:27, layers:48, dModel:6144, heads:48 },
+    // Microsoft / Phi
+    { name:"Phi‑3 Mini 3.8B", paramsB:3.8, layers:32, dModel:3072, heads:24 },
+    { name:"Phi‑3 Medium 14B (approx)", paramsB:14, layers:48, dModel:5120, heads:40 },
+    // Yi / 01.AI
+    { name:"Yi‑6B", paramsB:6, layers:32, dModel:4096, heads:32 },
+    { name:"Yi‑9B", paramsB:9, layers:40, dModel:4352, heads:34 },
+    { name:"Yi‑34B", paramsB:34, layers:60, dModel:7168, heads:56 },
+    // Falcon / TII
+    { name:"Falcon 7B", paramsB:7, layers:32, dModel:4544, heads:71 },
+    { name:"Falcon 40B", paramsB:40, layers:60, dModel:8192, heads:128 },
+    // BLOOM / BigScience
+    { name:"BLOOM 7.1B", paramsB:7.1, layers:30, dModel:4096, heads:32 },
+    { name:"BLOOM 176B (approx)", paramsB:176, layers:70, dModel:14336, heads:112 },
+    // Eleuther
+    { name:"GPT‑J 6B", paramsB:6, layers:28, dModel:4096, heads:16 },
+    { name:"GPT‑NeoX 20B", paramsB:20, layers:44, dModel:6144, heads:64 },
+    // Misc
+    { name:"OpenLLaMA 7B", paramsB:7, layers:32, dModel:4096, heads:32 },
+    { name:"MPT‑7B", paramsB:7, layers:32, dModel:4096, heads:32 }
+  ];
+
+  const PRECISIONS = [ { name:"BF16", wBytes:2, scale:1.0 }, { name:"FP16", wBytes:2, scale:1.0 }, { name:"FP8 (w8/a16)", wBytes:1, scale:1.6 }, { name:"INT8 (weight-only)", wBytes:1, scale:1.1 }, { name:"INT4 (weight-only)", wBytes:0.5, scale:1.2 } ];
+  const KV_DTYPES = [ { name:"FP16/BF16", b:2 }, { name:"FP8", b:1 }, { name:"INT8", b:1 } ];
+  const ATTENTION = [ { name:"MHA (full)", kvFactor:1.0, prefill:"quad" }, { name:"GQA/MQA", kvFactor:0.5, prefill:"quad" }, { name:"Sliding Window (SW)", kvFactor:1.0, prefill:"linear" } ];
+
+  // ---------- HELPERS ----------
+  const $ = (id)=>document.getElementById(id);
+  function initSelect(sel, arr){ sel.innerHTML = arr.map(o=>`<option value="${o.name}">${o.name}</option>`).join(''); }
+  function kv(k, v, note="", warn=false){ return `<div class="kv"><div class="${warn? 'warn' : 'muted'}">${k}${note?` <span class="muted">(${note})</span>`:''}</div><div><code>${v}</code></div></div>`; }
+  function hr(){ return `<div class="hr"></div>`; }
+
+  // ---------- INIT UI (no filters, no JSON import) ----------
+  initSelect($("gpuPreset"), GPU_PRESETS);
+  initSelect($("modelPreset"), MODEL_PRESETS);
+  initSelect($("precision"), PRECISIONS);
+  initSelect($("kv"), KV_DTYPES);
+  initSelect($("attn"), ATTENTION);
+
+  // defaults
+  $("gpuPreset").value = "NVIDIA H100 SXM";
+  $("modelPreset").value = "Llama 3.1 70B";
+  $("precision").value = "BF16";
+  $("kv").value = "FP16/BF16";
+  $("attn").value = "MHA (full)";
+
+  $("numGPU").value = 8; $("util").value = 0.4; $("tp").checked = true; $("tpEff").value = 0.85; $("topology").value = "NVSwitch 8-GPU";
+  $("offCPU").checked = false; $("offNVMe").checked = false; $("offPct").value = 0.25; $("pagedKV").checked = true;
+  $("batch").value = 16; $("seq").value = 8192; $("gen").value = 128; $("sessions").value = 4;
+
+  function syncGpuFields(){ const g = GPU_PRESETS.find(x=>x.name === $("gpuPreset").value) || GPU_PRESETS[0]; $("gpuMem").value = g.memGB||0; $("gpuHBM").value = g.hbmTBs||0; $("gpuTF").value = g.tflops||0; $("gpuLink").value = g.interconnectGBs||0; $("gpuNotes").textContent = g.notes || ''; }
+  function syncModelFields(){ const m = MODEL_PRESETS.find(x=>x.name === $("modelPreset").value) || MODEL_PRESETS[0]; $("mParams").value = m.paramsB; $("mLayers").value = m.layers; $("mDim").value = m.dModel; $("mHeads").value = m.heads; $("mExpertsTotal").value = m.expertsTotal||0; $("mExpertsActive").value = m.expertsActive||0; }
+  syncGpuFields(); syncModelFields();
+
+  // ---------- CORE CALC ----------
+  function calc(){
+    // GPU
+    const gpu = { memGB: +$("gpuMem").value, hbmTBs: +$("gpuHBM").value, tflops: +$("gpuTF").value, interconnectGBs: +$("gpuLink").value };
+    const numGPU = +$("numGPU").value; const util = +$("util").value; const tp = $("tp").checked; let tpEff = +$("tpEff").value;
+
+    // Topology impact
+    const topo = $("topology").value; let topoBoost = 1.0; let remotePenalty = 0.0;
+    if(topo==="PCIe only"){ tpEff = Math.min(tpEff, 0.65); remotePenalty = 0.10; }
+    if(topo==="NVLink pairs"){ tpEff = Math.min(tpEff, 0.80); topoBoost = 1.05; }
+    if(topo==="NVSwitch 8-GPU"){ tpEff = Math.min(tpEff, 0.90); topoBoost = 1.10; }
+    if(topo==="NVL72"){ tpEff = Math.min(tpEff, 0.95); topoBoost = 1.15; }
+
+    // Offload & Paged
+    const offCPU = $("offCPU").checked, offNVMe = $("offNVMe").checked, offPct = +$("offPct").value;
+    const paged = $("pagedKV").checked, pagedOver = (+$("pagedOver").value||0)/100, fragOver = (+$("fragOver").value||0)/100;
+
+    // Model
+    const model = { paramsB:+$("mParams").value, layers:+$("mLayers").value, dModel:+$("mDim").value, heads:+$("mHeads").value, expertsTotal:+$("mExpertsTotal").value||0, expertsActive:+$("mExpertsActive").value||0 };
+    const prec = PRECISIONS.find(x=>x.name === $("precision").value); const kvdt = KV_DTYPES.find(x=>x.name === $("kv").value); const attn = ATTENTION.find(x=>x.name === $("attn").value);
+
+    const batch = +$("batch").value; const S = +$("seq").value; const G = +$("gen").value; const sessions = +$("sessions").value;
+
+    const P = model.paramsB * 1e9, L = model.layers, d = model.dModel;
+
+    // Weights
+    let weightsTotal = P * prec.wBytes; let offBytes = 0; if(offCPU || offNVMe){ offBytes = weightsTotal * Math.min(0.9, Math.max(0, offPct)); weightsTotal -= offBytes; }
+    const weightsPerGPU = tp ? weightsTotal/numGPU : weightsTotal;
+
+    // KV per sequence
+    const kvFactor = attn.kvFactor; let kvPerSeq = 2 * L * d * kvdt.b * kvFactor * S; if(paged){ kvPerSeq *= (1 + pagedOver); }
+
+    // Sharding
+    const batchPerGPU = Math.max(1, Math.floor(batch / (tp?numGPU:1))); const sessionsPerGPU = Math.max(1, Math.floor(sessions / (tp?numGPU:1)));
+    let kvPerGPU = kvPerSeq * batchPerGPU * sessionsPerGPU; let actPerGPU = 0.10 * weightsPerGPU; // heuristic
+
+    // Fragmentation
+    let perGpuBytes = (weightsPerGPU + kvPerGPU + actPerGPU) * (1 + fragOver);
+    const perGpuGB = perGpuBytes / 1e9; const fits = perGpuGB <= gpu.memGB*0.98;
+
+    // Compute
+    const flopsPrefill = 6 * L * d * d * S; const flopsPerTokDecode = 12 * L * d * d; const sustainedTF = gpu.tflops * prec.scale * util * topoBoost;
+    const perGpuDecodeTpsCompute = (sustainedTF*1e12) / flopsPerTokDecode; const bytesPerNewTok = 2 * L * d * kvdt.b * kvFactor; let perGpuDecodeTpsMem = (gpu.hbmTBs*1e12) / bytesPerNewTok;
+    const perGpuDecodeTps = Math.min(perGpuDecodeTpsCompute, perGpuDecodeTpsMem) * (1 - remotePenalty); const scale = tp ? (numGPU * tpEff) : Math.min(1, numGPU); const clusterDecodeTps = perGpuDecodeTps * scale;
+
+    // Times
+    const prefillTimeSec = (flopsPrefill) / (sustainedTF*1e12) / (tp?numGPU:1); const decodeTimeSec = (G * batch) / Math.max(clusterDecodeTps, 1e-9); const p50Latency = prefillTimeSec + (G / Math.max(perGpuDecodeTps, 1e-9));
+
+    // Offload penalties
+    let offPenalty=0; if(offCPU) offPenalty+=0.15; if(offNVMe) offPenalty+=0.30; const clusterDecodeTpsAdj = clusterDecodeTps * (1 - offPenalty);
+
+    // Render
+    document.getElementById("results").innerHTML = ""+
+      kv("Per‑GPU mem (GB)", perGpuGB.toFixed(2), fits?"fits":"exceeds", !fits) + kv("Weights / GPU (GB)", (weightsPerGPU/1e9).toFixed(2)) + kv("KV / GPU (GB)", (kvPerGPU/1e9).toFixed(2)) + kv("Activations / GPU (GB)", (actPerGPU/1e9).toFixed(2)) + hr() + kv("Compute‑bound tps/GPU", perGpuDecodeTpsCompute.toFixed(2)) + kv("Memory‑bound tps/GPU", perGpuDecodeTpsMem.toFixed(2)) + kv("Bottleneck tps/GPU", Math.min(perGpuDecodeTpsCompute, perGpuDecodeTpsMem).toFixed(2)) + kv("Cluster TPS (decode)", clusterDecodeTps.toFixed(2)) + (offPenalty>0? kv("Adj TPS (offload)", clusterDecodeTpsAdj.toFixed(2), `-${Math.round(offPenalty*100)}%`):"") + hr() + kv("Prefill time / request", prefillTimeSec.toFixed(2)+" s") + kv("Decode time (batch×tokens)", decodeTimeSec.toFixed(2)+" s") + kv("p50 latency (1 stream est.)", p50Latency.toFixed(2)+" s") + kv("TPS per session", (clusterDecodeTps/Math.max(sessions,1)).toFixed(2));
+
+    document.getElementById("vram").innerHTML = ""+ kv("Weights (on‑GPU)", (weightsPerGPU/1e9).toFixed(2)+" GB") + kv("KV cache", (kvPerGPU/1e9).toFixed(2)+" GB") + kv("Activations", (actPerGPU/1e9).toFixed(2)+" GB") + (offBytes>0? kv("Offloaded weights", (offBytes/1e9).toFixed(2)+" GB"):"");
+
+    // snapshot
+    return { gpuName: $("gpuPreset").value, topology: topo, numGPU, util, tp, tpEff, offCPU, offNVMe, offPct, paged, pagedOver, fragOver, model: $("modelPreset").value, paramsB:model.paramsB, L, d, heads:model.heads, expertsTotal:model.expertsTotal, expertsActive:model.expertsActive, precision: prec.name, kvdtype: kvdt.name, attn: attn.name, batch, S, G, sessions, perGpuGB: perGpuGB, weightsGB: (weightsPerGPU/1e9), kvGB:(kvPerGPU/1e9), actGB:(actPerGPU/1e9), tpsGPU_compute: perGpuDecodeTpsCompute, tpsGPU_mem: perGpuDecodeTpsMem, tpsCluster: clusterDecodeTps, prefillS: prefillTimeSec, decodeS: decodeTimeSec, p50S: p50Latency, tpsPerSession: (clusterDecodeTps/Math.max(sessions,1)) };
+  }
+
+  // ---------- SCENARIOS ----------
+  let scenarios = [];
+  function renderScenarios(){ if(scenarios.length===0){ document.getElementById("scTableWrap").innerHTML = '<div class="muted">Henüz senaryo eklenmedi.</div>'; return; } let html = '<table><thead><tr><th>#</th><th>GPU</th><th>Topoloji</th><th>nGPU</th><th>Model</th><th>Precision</th><th>Batch</th><th>S</th><th>TPS (cluster)</th><th>p50 (s)</th><th>Per‑GPU GB</th></tr></thead><tbody>'; scenarios.forEach((s,i)=>{ html += `<tr><td>${i+1}</td><td>${s.gpuName}</td><td>${s.topology}</td><td>${s.numGPU}</td><td>${s.model}</td><td>${s.precision}</td><td>${s.batch}</td><td>${s.S}</td><td>${s.tpsCluster.toFixed(2)}</td><td>${s.p50S.toFixed(2)}</td><td>${s.perGpuGB.toFixed(2)}</td></tr>`; }); html += '</tbody></table>'; document.getElementById("scTableWrap").innerHTML = html; }
+  function download(filename, text){ const a = document.createElement('a'); a.setAttribute('href', 'data:text/plain;charset=utf-8,' + encodeURIComponent(text)); a.setAttribute('download', filename); a.style.display='none'; document.body.appendChild(a); a.click(); document.body.removeChild(a); }
+  function exportCSV(){ const headers = Object.keys(scenarios[0]); const rows = scenarios.map(s=> headers.map(h=> s[h]).join(',')); download('scenarios.csv', [headers.join(','), ...rows].join('\n')); }
+  function exportJSON(){ download('scenarios.json', JSON.stringify(scenarios, null, 2)); }
+
+  // ---------- EVENTS ----------
+  ["gpuPreset","gpuMem","gpuHBM","gpuTF","gpuLink","numGPU","util","tp","tpEff","topology","offCPU","offNVMe","offPct","pagedKV","pagedOver","fragOver","modelPreset","mParams","mLayers","mDim","mHeads","mExpertsTotal","mExpertsActive","precision","kv","attn","batch","seq","gen","sessions"].forEach(id=> document.getElementById(id).addEventListener('input', ()=>{ if(id==='gpuPreset') syncGpuFields(); if(id==='modelPreset') syncModelFields(); calc(); }));
+
+  document.getElementById('addScenario').addEventListener('click', ()=>{ const snap = calc(); scenarios.push(snap); renderScenarios(); });
+  document.getElementById('clearScenarios').addEventListener('click', ()=>{ scenarios = []; renderScenarios(); });
+  document.getElementById('exportCSV').addEventListener('click', ()=>{ if(scenarios.length) exportCSV(); });
+  document.getElementById('exportJSON').addEventListener('click', ()=>{ if(scenarios.length) exportJSON(); });
+
+  // start
+  function initial(){ syncGpuFields(); syncModelFields(); calc(); renderScenarios(); }
+  initial();
+})();
+</script>
+</body>
+</html>

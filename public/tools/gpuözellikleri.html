@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>GPU Özellikleri (Excel Export)</title>
+<style>
+  :root{
+    --bg:#f6f8fc; --card:#ffffff; --muted:#6d7385; --text:#0d1220;
+    --accent:#6b8cff; --line:#e6e9f2; --sidebar-w: 320px;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; font-family: ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Arial;
+    color:var(--text);
+    background:
+      radial-gradient(1200px 700px at 90% -10%, #eaf0ff 0%, rgba(234,240,255,0) 50%),
+      radial-gradient(1000px 600px at -10% -10%, #e7fff4 0%, rgba(231,255,244,0) 50%),
+      var(--bg);
+  }
+
+  /* Header (sabit, hafif) */
+  header{
+    position:sticky; top:0; z-index:30;
+    background:rgba(255,255,255,.92);
+    backdrop-filter:saturate(180%) blur(8px);
+    border-bottom:1px solid var(--line);
+    height:72px; display:flex; align-items:center; justify-content:center;
+  }
+  .brand{display:flex; align-items:center; gap:12px}
+  .brand img{height:40px; width:auto; border-radius:8px; box-shadow:0 3px 12px rgba(0,0,0,.06)}
+  h1{margin:0; font-size:18px}
+
+  /* Layout: Sol panel + Sağ tablo */
+  .layout{display:grid; grid-template-columns: var(--sidebar-w) 1fr; gap:14px; max-width:1400px; margin:16px auto; padding:0 16px}
+  @media (max-width: 1024px){ .layout{grid-template-columns:1fr} }
+
+  /* Sidebar */
+  aside{position:sticky; top: 86px; align-self:start; display:flex; flex-direction:column; gap:12px}
+  .panel{background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px; box-shadow:0 4px 14px rgba(15,30,80,.06)}
+  .panel h3{margin:0 0 8px; font-size:14px}
+  .muted{color:var(--muted); font-size:12px}
+
+  .search{display:flex; gap:8px; align-items:center; background:var(--card);
+    border:1px solid var(--line); padding:10px 12px; border-radius:12px; box-shadow:0 3px 10px rgba(15,30,80,.04)}
+  .search input{width:100%; background:transparent; border:none; outline:none; font-size:14px}
+
+  select, button, input[type="number"]{
+    background:var(--card); color:var(--text); border:1px solid var(--line);
+    padding:10px 12px; border-radius:12px; font-size:14px; width:100%
+  }
+  button{cursor:pointer} button:hover{box-shadow:0 6px 14px rgba(15,30,80,.08)}
+
+  .chipgrp{display:flex; gap:6px; flex-wrap:wrap}
+  .chip{padding:6px 10px; border-radius:999px; background:#eef2ff; border:1px solid #d9e0ff; font-size:12px; cursor:pointer; user-select:none}
+  .chip.active{border-color:var(--accent); background:#f3f6ff}
+
+  .quick-list{display:flex; flex-wrap:wrap; gap:6px; max-height:160px; overflow:auto}
+  .quick-list .chip{white-space:nowrap}
+  .quick-list .nv{border-color:#cfd7ff; background:#f3f6ff}
+  .quick-list .amd{border-color:#ccefe0; background:#effcf6}
+  .quick-list .intel{border-color:#ffd7d7; background:#fff1f1}
+
+  /* TCO kartı */
+  .tco-grid{display:grid; grid-template-columns: 1fr 1fr; gap:8px}
+  .tco-out{background:#fbfcff; border:1px dashed #cfd7ff; border-radius:10px; padding:8px; margin-top:8px}
+  .tco-big{font-size:16px; font-weight:700}
+
+  /* Tablo kartı */
+  .card{background:var(--card); border:1px solid var(--line); border-radius:16px; overflow:auto; box-shadow:0 8px 24px rgba(15,30,80,.06)}
+  table{border-collapse:separate; border-spacing:0; width:100%; min-width:1500px}
+  thead th{position:sticky; top:0; background:linear-gradient(180deg, #ffffff 0%, #f7f9ff 100%);
+    color:#24304f; text-align:left; font-size:12px; letter-spacing:.25px; text-transform:uppercase;
+    border-bottom:1px solid var(--line); padding:11px 10px; z-index:5}
+  tbody td{border-bottom:1px solid var(--line); padding:11px 10px; vertical-align:top; font-size:13.5px}
+  tbody tr:hover{background:#f8fbff}
+  .pill{display:inline-block; padding:5px 10px; border-radius:999px; background:#f2f6ff; border:1px solid #dfe6ff; font-size:12px}
+  .expand{display:block; max-height:2.8em; overflow:hidden; position:relative; line-height:1.4em}
+  .expand.more::after{
+    content:"Daha fazla…"; position:absolute; right:0; bottom:0; padding-left:30px;
+    background:linear-gradient(90deg, rgba(248,251,255,0), #f8fbff 40%, #f8fbff); color:#4f6fff; font-size:12px; cursor:pointer
+  }
+  .editable{outline:1px dashed transparent}
+  .editable:focus{outline:1px dashed #a9b7ff; background:#f3f6ff}
+
+  .cols-toggle{display:flex; flex-wrap:wrap; gap:6px}
+  .cols-toggle label{border:1px solid var(--line); background:#fff; padding:6px 8px; border-radius:8px; font-size:12px; cursor:pointer}
+  .cols-toggle input{margin-right:6px}
+
+  footer{color:#5b6788; font-size:12px; text-align:center; padding:18px 0 28px}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <img id="brandLogo" alt="Logo" src="">
+    <h1>GPU Özellikleri </h1>
+  </div>
+</header>
+
+<div class="layout">
+  <!-- ============ SOL PANEL ============ -->
+  <aside>
+    <div class="panel">
+      <div class="search">🔎 <input id="q" type="text" placeholder="Ara: model, üretici, NVLink, bellek..."></div>
+      <div style="display:grid; gap:8px; margin-top:8px">
+        <select id="fVendor"><option value="">Üretici (tümü)</option><option>NVIDIA</option><option>AMD</option><option>Intel</option><option>Diğer</option></select>
+        <select id="fForm"><option value="">Form (tümü)</option><option>SXM</option><option>OAM</option><option>PCIe</option><option>NVL</option></select>
+        <select id="fMem"><option value="">Bellek (tümü)</option><option>HBM3e</option><option>HBM3</option><option>HBM2e</option><option>GDDR6</option></select>
+      </div>
+      <div class="chipgrp" id="quickChips" style="margin-top:8px">
+        <span class="chip" data-chip="MIG">MIG/vGPU</span>
+        <span class="chip" data-chip="NVLink">NVLink/Infinity</span>
+        <span class="chip" data-chip="AirCooled">Hava</span>
+        <span class="chip" data-chip="Liquid">Sıvı</span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>Hızlı GPU Listesi</h3>
+      <div class="quick-list" id="gpuQuickRow"></div>
+      <div class="muted" style="margin-top:50px">Listeden birini tıkla → filtre uygular.</div>
+    </div>
+
+    <div class="panel">
+      <h3>TCO / Enerji</h3>
+      <div class="tco-grid">
+        <div><small class="muted">Elektrik (₺/kWh)</small><input id="cPrice" type="number" value="5.0" step="0.1"></div>
+        <div><small class="muted">PUE</small><input id="cPUE" type="number" value="1.3" step="0.05"></div>
+        <div><small class="muted">Saat/ay</small><input id="cHours" type="number" value="720" step="1"></div>
+        <div><small class="muted">Raf başına GPU</small><input id="cGpuPerRack" type="number" value="32" step="1"></div>
+      </div>
+      <div class="tco-out">
+        <div class="tco-big">Seçili Satır</div>
+        <div id="tcoRow">Güç: — | Soğutma: — | Toplam: —</div>
+      </div>
+      <div class="tco-out">
+        <div class="tco-big">Raf Tahmin</div>
+        <div id="tcoRack">kW/rack: — | BTU/h: — | ₺/ay: —</div>
+      </div>
+      <button id="btnExport" style="margin-top:10px">⬇︎ Excel’e aktar (.xlsx)</button>
+    </div>
+
+    <div class="panel">
+      <h3>Sütun Görünürlüğü</h3>
+      <div class="cols-toggle" id="cols"></div>
+    </div>
+
+    <div class="panel muted">“~” ≈ yaklaşık değer. Şasi/topolojiye göre değişebilir.</div>
+  </aside>
+
+  <!-- ============ SAĞ TABLO ============ -->
+  <main>
+    <div class="card">
+      <table id="gpuTable" aria-describedby="gpuDesc">
+        <thead>
+          <tr>
+            <th data-col="vendor">Üretici</th>
+            <th data-col="model">Model</th>
+            <th data-col="form_factor">Form</th>
+            <th data-col="process">Süreç</th>
+            <th data-col="mem_type">Bellek Tipi</th>
+            <th data-col="mem_capacity">Bellek</th>
+            <th data-col="mem_bw">Bellek BW</th>
+            <th data-col="compute">Hesap (özet)</th>
+            <th data-col="tgp">TGP</th>
+            <th data-col="interconnect">Ara Bağ.</th>
+            <th data-col="nvlink_gen">NVLink Nesli</th>
+            <th data-col="nvswitch">NVSwitch</th>
+            <th data-col="virtual">MIG/vGPU</th>
+            <th data-col="max_per_server">Sunucu/Max</th>
+            <th data-col="cooling">Soğutma</th>
+            <th data-col="best">En İyi İş Yükleri</th>
+            <th data-col="pros">Avantajlar</th>
+            <th data-col="cons">Dezavantajlar</th>
+            <th data-col="notes">Notlar / Tipik Konfig</th>
+            <th data-col="rack">Raf (GPU)</th>
+            <th data-col="kw">kW/raf</th>
+            <th data-col="btu">BTU/h</th>
+            <th data-col="tco">Aylık TCO (₺)</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+      <div id="gpuDesc" class="muted" style="padding:10px;">
+        Hücreye çift tıklayıp düzenleyebilirsin. TCO, yan panel girdilerine göre canlı hesaplanır.
+      </div>
+    </div>
+
+    <footer>✨ 700W+ GPU’larda sıvı soğutma, 12–20 kW/raf güç ve 400G+ spine-leaf (IB/ETH) planlayın.</footer>
+  </main>
+</div>
+
+<!-- SheetJS (Excel .xlsx için) -->
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
+<script>
+/* =================== LOGO (Base64) =================== */
+const LOGO_B64 = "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"; // istersen kendi base64 logonu burada kullan
+(function initLogo(){
+  const img = document.getElementById("brandLogo");
+  if (LOGO_B64){ img.src = "data:image/png;base64," + LOGO_B64; }
+  else { img.style.background="#e7ebf7"; img.style.width="300px"; }
+})();
+
+/* =================== Hızlı GPU Listesi =================== */
+const QUICK_LIST = [
+  {name:"A100 SXM4 80G", cls:"nv"}, {name:"H100 SXM5 80G", cls:"nv"},
+  {name:"H200 SXM5 141G", cls:"nv"}, {name:"B200 SXM 192G", cls:"nv"},
+  {name:"B300 (taslak)", cls:"nv"}, {name:"GB200 NVL72", cls:"nv"},
+  {name:"L40S 48G", cls:"nv"}, {name:"L4 24G", cls:"nv"},
+  {name:"RTX6000 Ada 48G", cls:"nv"}, {name:"RTX6000 Pro 24G", cls:"nv"},
+  {name:"MI210 64G", cls:"amd"}, {name:"MI300X 192G", cls:"amd"}, {name:"MI325X 256G", cls:"amd"},
+  {name:"Gaudi2 96G", cls:"intel"}, {name:"Gaudi3 128G", cls:"intel"}
+];
+
+/* =================== Veri Kümesi (geniş) =================== */
+const DATA = [
+  // --- NVIDIA (Hopper/Blackwell & PCIe) ---
+  { vendor:"NVIDIA", model:"A100 80GB SXM4", form_factor:"SXM", process:"TSMC 7nm",
+    mem_type:"HBM2e", mem_capacity:"80 GB", mem_bw:"~2.0 TB/s", compute:"FP16/BF16 iyi",
+    tgp:"~400 W", interconnect:"NVLink (3)", nvlink_gen:"3", nvswitch:"Var (SXM şasi)", virtual:"MIG/vGPU",
+    max_per_server:"8", cooling:"Hava/Sıvı", best:"Eğitim, HPC",
+    pros:"• Olgun ekosistem • MIG ile konsolidasyon", cons:"• Yeni nesillere göre verim düşük",
+    notes:"4U 8×SXM NVSwitch; 100–200GbE/IB", rack:"32" },
+
+  { vendor:"NVIDIA", model:"H100 80GB SXM5", form_factor:"SXM", process:"TSMC 4N",
+    mem_type:"HBM3", mem_capacity:"80 GB", mem_bw:"~3.3 TB/s", compute:"FP8/TF32 hızlandırmalı",
+    tgp:"~700 W", interconnect:"NVLink (4)", nvlink_gen:"4", nvswitch:"Var", virtual:"MIG/vGPU",
+    max_per_server:"8", cooling:"Sıvı/İyi hava", best:"LLM eğitim, GenAI, HPC",
+    pros:"• Transformer Engine • HBM3 yüksek BW", cons:"• 700W güç/soğutma baskısı",
+    notes:"NVSwitch 8-GPU node + 32/64-GPU pod", rack:"32" },
+
+  { vendor:"NVIDIA", model:"H200 141GB SXM5", form_factor:"SXM", process:"TSMC 4N",
+    mem_type:"HBM3e", mem_capacity:"141 GB", mem_bw:"~4.8 TB/s", compute:"H100 üstü FP8/LLM",
+    tgp:"~700 W", interconnect:"NVLink (4)", nvlink_gen:"4", nvswitch:"Var", virtual:"MIG/vGPU",
+    max_per_server:"8", cooling:"Sıvı (önerilir)", best:"Büyük LLM eğitim/çıkarım",
+    pros:"• 141GB HBM3e • Geniş context", cons:"• Yüksek maliyet/güç",
+    notes:"400G+ fabric önerilir", rack:"32" },
+
+  { vendor:"NVIDIA", model:"B200 192GB SXM (Blackwell)", form_factor:"SXM", process:"—",
+    mem_type:"HBM3e", mem_capacity:"192 GB", mem_bw:"~8.0 TB/s", compute:"FP8/FP4 çok güçlü",
+    tgp:"~700 W", interconnect:"NVLink (5)", nvlink_gen:"5", nvswitch:"Var", virtual:"MIG/vGPU",
+    max_per_server:"8", cooling:"Sıvı (önerilir)", best:"LLM SOTA eğitim/RT çıkarım",
+    pros:"• 192GB HBM3e • ~8TB/s BW • FP4", cons:"• Yoğun güç/soğutma gerektirir",
+    notes:"NVLink5/NVSwitch; 400–800G fabric", rack:"32" },
+
+  { vendor:"NVIDIA", model:"B300 (taslak)", form_factor:"SXM", process:"—",
+    mem_type:"HBM3e", mem_capacity:">192 GB", mem_bw:">8 TB/s", compute:"FP8/FP4 (beklenti)",
+    tgp:"~750 W", interconnect:"NVLink (5+)", nvlink_gen:"5+", nvswitch:"Var", virtual:"MIG/vGPU",
+    max_per_server:"8", cooling:"Sıvı (önerilir)", best:"LLM/Training 2025+",
+    pros:"• Blackwell revizyonu, yüksek verim", cons:"• Resmi teknik detay belirsiz",
+    notes:"Yer tutucu; duyuru ile güncellenecek", rack:"32" },
+
+  { vendor:"NVIDIA", model:"GB200 NVL72 (rack-scale)", form_factor:"NVL", process:"—",
+    mem_type:"HBM3e", mem_capacity:"72× GPU toplam", mem_bw:"NVLink5 topolojisi", compute:"Rack-scale pod",
+    tgp:"Rack ölçeğinde", interconnect:"NVLink 5 + Switch", nvlink_gen:"5", nvswitch:"~9 tray / 144 port", virtual:"MIG/vGPU",
+    max_per_server:"72", cooling:"Sıvı", best:"Trilyon parametre LLM RT",
+    pros:"• 72-GPU tek domain • Dev unified memory", cons:"• Yüksek kompleksite/maliyet",
+    notes:"36 Grace + 72 Blackwell; 5. nesil NVLink", rack:"72" },
+
+  { vendor:"NVIDIA", model:"L40S 48GB PCIe", form_factor:"PCIe", process:"TSMC 4N",
+    mem_type:"GDDR6", mem_capacity:"48 GB", mem_bw:"—", compute:"Orta çıkarım/GenAI",
+    tgp:"~350 W", interconnect:"—", nvlink_gen:"—", nvswitch:"—", virtual:"vGPU",
+    max_per_server:"8–16", cooling:"Hava", best:"Görüntü/Video/Render",
+    pros:"• Yaygın • Kurulum kolay", cons:"• NVLink yok • Büyük LLM için sınırlı",
+    notes:"2U/4U PCIe; 100–200Gb ağ", rack:"32" },
+
+  { vendor:"NVIDIA", model:"L4 24GB PCIe", form_factor:"PCIe", process:"TSMC 4N",
+    mem_type:"GDDR6", mem_capacity:"24 GB", mem_bw:"—", compute:"Video işleme, hafif DL",
+    tgp:"~120 W", interconnect:"—", nvlink_gen:"—", nvswitch:"—", virtual:"vGPU",
+    max_per_server:"16+", cooling:"Hava", best:"Video analizi/transkod",
+    pros:"• Düşük güç • Yoğunlaştırma kolay", cons:"• NVLink yok",
+    notes:"1U/2U yoğun", rack:"64" },
+
+  { vendor:"NVIDIA", model:"RTX 6000 Ada 48GB", form_factor:"PCIe", process:"TSMC 4N",
+    mem_type:"GDDR6 (ECC)", mem_capacity:"48 GB", mem_bw:"—", compute:"Render+AI hibrit",
+    tgp:"~300 W", interconnect:"—", nvlink_gen:"—", nvswitch:"—", virtual:"vGPU",
+    max_per_server:"8–10", cooling:"Hava", best:"Dizayn/Render/GenAI",
+    pros:"• ECC GDDR6 • Geniş yazılım ekosistemi", cons:"• NVLink yok",
+    notes:"Workstation & rack", rack:"32" },
+
+  { vendor:"NVIDIA", model:"RTX 6000 Pro 24GB (Turing)", form_factor:"PCIe", process:"TSMC 12nm",
+    mem_type:"GDDR6", mem_capacity:"24 GB", mem_bw:"~672 GB/s", compute:"FP32 ~16 TFLOPS",
+    tgp:"~250 W", interconnect:"—", nvlink_gen:"—", nvswitch:"—", virtual:"vGPU",
+    max_per_server:"8–16", cooling:"Hava", best:"Render/AI Studio",
+    pros:"• Kurumsal Quadro sürücüleri", cons:"• NVLink yok • HBM yok",
+    notes:"Workstation & rack", rack:"32" },
+
+  // --- AMD ---
+  { vendor:"AMD", model:"MI210 64GB PCIe", form_factor:"PCIe", process:"TSMC 7nm",
+    mem_type:"HBM2e", mem_capacity:"64 GB", mem_bw:"~1.6 TB/s", compute:"FP16/BF16 iyi",
+    tgp:"~300 W", interconnect:"Infinity (seçili)", nvlink_gen:"—", nvswitch:"—", virtual:"SR-IOV",
+    max_per_server:"8–10", cooling:"Hava", best:"HPC/klasik DL",
+    pros:"• HBM2e bant genişliği", cons:"• Ekosistem NVIDIA gerisi",
+    notes:"ROCm 5.x", rack:"32" },
+
+  { vendor:"AMD", model:"MI300X 192GB OAM", form_factor:"OAM", process:"TSMC 5/6nm chiplet",
+    mem_type:"HBM3", mem_capacity:"192 GB", mem_bw:"~5+ TB/s", compute:"LLM güçlü",
+    tgp:"~750 W", interconnect:"Infinity (XGMI)", nvlink_gen:"—", nvswitch:"—", virtual:"SR-IOV",
+    max_per_server:"8", cooling:"Sıvı (önerilir)", best:"Büyük LLM",
+    pros:"• Büyük HBM • Yüksek BW", cons:"• Sert güç/soğutma",
+    notes:"8×OAM; 400G+ fabric", rack:"32" },
+
+  { vendor:"AMD", model:"MI325X 256GB OAM", form_factor:"OAM", process:"—",
+    mem_type:"HBM3e", mem_capacity:"256 GB", mem_bw:"~6.0 TB/s", compute:"FP8/FP16 güçlü",
+    tgp:"~750 W", interconnect:"Infinity (XGMI)", nvlink_gen:"—", nvswitch:"—", virtual:"SR-IOV",
+    max_per_server:"8", cooling:"Sıvı (önerilir)", best:"Bellek-aç LLM",
+    pros:"• 256GB HBM3e • ~6TB/s", cons:"• Şasi uyumu/tedarik dikkat",
+    notes:"ROCm; 400G+ fabric", rack:"32" },
+
+  // --- Intel ---
+  { vendor:"Intel", model:"Gaudi2 96GB OAM", form_factor:"OAM", process:"TSMC 7nm (iddia)",
+    mem_type:"HBM2e", mem_capacity:"96 GB", mem_bw:"~2.45 TB/s", compute:"ETH-first",
+    tgp:"~600 W", interconnect:"RoCE/ETH 100–200–400G", nvlink_gen:"—", nvswitch:"—", virtual:"SR-IOV",
+    max_per_server:"8", cooling:"Hava/Sıvı", best:"LLM eğitim/çıkarım",
+    pros:"• Ethernet odaklı ölçek", cons:"• Ekosistem daha genç",
+    notes:"Gaudi switch opsiyonel", rack:"32" },
+
+  { vendor:"Intel", model:"Gaudi3 128GB OAM", form_factor:"OAM", process:"—",
+    mem_type:"HBM3(e)", mem_capacity:"128 GB", mem_bw:"~3.7 TB/s", compute:"BF16/FP8 ileri",
+    tgp:"~900 W", interconnect:"RoCE/ETH 400G+", nvlink_gen:"—", nvswitch:"—", virtual:"SR-IOV",
+    max_per_server:"8", cooling:"Sıvı (önerilir)", best:"LLM ve GenAI",
+    pros:"• 128GB HBM • 3.7TB/s", cons:"• 900W güç",
+    notes:"x8 OAM baseboard", rack:"32" },
+];
+
+/* =================== Durum/DOM =================== */
+const W_TO_BTUH = 3.412142;  // 1 W = 3.412142 BTU/h
+let rows = [...DATA];
+
+const tbody = document.querySelector("#gpuTable tbody");
+const searchInput = document.getElementById("q");
+const fVendor = document.getElementById("fVendor");
+const fForm   = document.getElementById("fForm");
+const fMem    = document.getElementById("fMem");
+const chips   = [...document.querySelectorAll("#quickChips .chip")];
+
+const cPrice  = document.getElementById("cPrice");
+const cPUE    = document.getElementById("cPUE");
+const cHours  = document.getElementById("cHours");
+const cGpuPerRack = document.getElementById("cGpuPerRack");
+const tcoRow  = document.getElementById("tcoRow");
+const tcoRack = document.getElementById("tcoRack");
+
+/* =================== Quick GPU list doldur =================== */
+(function fillQuick(){
+  const row = document.getElementById("gpuQuickRow");
+  QUICK_LIST.forEach(({name,cls})=>{
+    const span = document.createElement("span");
+    span.className = `chip ${cls||""}`.trim();
+    span.textContent = name;
+    span.title = "Bu modele filtre uygula";
+    span.addEventListener("click", ()=>{
+      searchInput.value = name.split(" ")[0];
+      render();
+      document.querySelector("main").scrollIntoView({behavior:"smooth"});
+    });
+    row.appendChild(span);
+  });
+})();
+
+/* =================== Filtreleme =================== */
+function matchesQuick(r){
+  const active = chips.filter(c=>c.classList.contains("active")).map(c=>c.dataset.chip);
+  if (!active.length) return true;
+  return active.every(tag=>{
+    if (tag==="MIG") return (r.virtual||"").toLowerCase().includes("mig") || (r.virtual||"").toLowerCase().includes("vgpu") || (r.virtual||"").includes("sr-iov");
+    if (tag==="NVLink") return (r.interconnect||"").toLowerCase().includes("nvlink") || (r.interconnect||"").toLowerCase().includes("infinity");
+    if (tag==="AirCooled") return (r.cooling||"").toLowerCase().includes("hava");
+    if (tag==="Liquid") return (r.cooling||"").toLowerCase().includes("sıvı") || (r.cooling||"").toLowerCase().includes("sivi");
+    return true;
+  });
+}
+function matchesFilters(r){
+  if (fVendor.value && r.vendor!==fVendor.value) return false;
+  if (fForm.value && r.form_factor!==fForm.value) return false;
+  if (fMem.value && r.mem_type!==fMem.value) return false;
+  const q = (searchInput.value||"").trim().toLowerCase();
+  if (!q) return matchesQuick(r);
+  const concat = Object.values(r).join(" ").toLowerCase();
+  return concat.includes(q) && matchesQuick(r);
+}
+
+/* =================== Render & TCO =================== */
+function esc(s){return String(s??"").replace(/[&<>"']/g, m=>({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[m]))}
+function tdEditable(v,k){ return `<td contenteditable="true" data-key="${k}" class="editable">${esc(v||"")}</td>` }
+function tdExpand(v){ const t = esc(v||""); const more = t.length>110; return `<td><div class="expand ${more?'more':''}" tabindex="0">${t}</div></td>` }
+function powerKW(tgp){ const w = Number(String(tgp||"").replace(/[^\d.]/g,""))||0; return w/1000; }
+function moneyTRY(x){ return new Intl.NumberFormat('tr-TR',{maximumFractionDigits:0}).format(x) }
+
+function currentFiltered(){ return rows.filter(matchesFilters); }
+
+function render(){
+  const price = Number(cPrice.value)||0, pue = Number(cPUE.value)||1, hours = Number(cHours.value)||0, rackGPU = Number(cGpuPerRack.value)||0;
+  const filtered = currentFiltered();
+
+  const html = filtered.map((r,i)=>{
+    const gpuKW = powerKW(r.tgp);
+    const itKWh = gpuKW * hours;
+    const totKWh = itKWh * pue;
+    const tcoTRY = price * totKWh;
+    const rackKW = gpuKW * rackGPU;
+    const rackBTU = rackKW * 1000 * W_TO_BTUH;
+
+    const kwCell = rackKW>0 ? `~${rackKW.toFixed(1)}` : "—";
+    const btuCell = rackBTU>0 ? `~${Math.round(rackBTU).toLocaleString('tr-TR')}` : "—";
+    const tcoCell = tcoTRY>0 ? `~₺${moneyTRY(tcoTRY)}` : "—";
+
+    return `<tr data-idx="${i}">
+      <td>${esc(r.vendor)}</td>
+      <td class="nowrap"><span class="pill">${esc(r.model)}</span></td>
+      <td>${esc(r.form_factor)}</td>
+      ${tdEditable(r.process,'process')}
+      <td>${esc(r.mem_type)}</td>
+      ${tdEditable(r.mem_capacity,'mem_capacity')}
+      ${tdEditable(r.mem_bw,'mem_bw')}
+      ${tdEditable(r.compute,'compute')}
+      ${tdEditable(r.tgp,'tgp')}
+      <td>${esc(r.interconnect)}</td>
+      <td>${esc(r.nvlink_gen)}</td>
+      <td>${esc(r.nvswitch)}</td>
+      <td>${esc(r.virtual)}</td>
+      ${tdEditable(r.max_per_server,'max_per_server')}
+      <td>${esc(r.cooling)}</td>
+      <td>${esc(r.best)}</td>
+      ${tdExpand(r.pros)}
+      ${tdExpand(r.cons)}
+      ${tdExpand(r.notes)}
+      <td>${esc(r.rack||"—")}</td>
+      <td>${kwCell}</td>
+      <td>${btuCell}</td>
+      <td>${tcoCell}</td>
+    </tr>`;
+  }).join("");
+
+  tbody.innerHTML = html || `<tr><td colspan="23" class="muted" style="text-align:center;padding:20px">Sonuç yok. Filtreleri gevşet.</td></tr>`;
+
+  // Yan panel özetleri (ilk görünür satır)
+  if (filtered.length){
+    const r0 = filtered[0];
+    const gpuKW = powerKW(r0.tgp);
+    const itKWh = gpuKW * hours;
+    const totKWh = itKWh * pue;
+    const tcoTRY = price * totKWh;
+    const coolTRY = (totKWh - itKWh) * price;
+    tcoRow.textContent = `Güç: ~₺${moneyTRY(price*itKWh)} | Soğutma: ~₺${moneyTRY(coolTRY)} | Toplam: ~₺${moneyTRY(tcoTRY)}`;
+
+    const rackKW = gpuKW * rackGPU;
+    const rackBTU = rackKW * 1000 * W_TO_BTUH;
+    const rackTRY = price * (rackKW * hours * pue);
+    tcoRack.textContent = `kW/rack: ~${rackKW.toFixed(1)} | BTU/h: ~${Math.round(rackBTU).toLocaleString('tr-TR')} | ₺/ay: ~₺${moneyTRY(rackTRY)}`;
+  } else {
+    tcoRow.textContent = "Güç: — | Soğutma: — | Toplam: —";
+    tcoRack.textContent = "kW/rack: — | BTU/h: — | ₺/ay: —";
+  }
+}
+render();
+
+/* =================== Etkileşimler =================== */
+[fVendor, fForm, fMem, cPrice, cPUE, cHours, cGpuPerRack].forEach(el=>el.addEventListener("change", render));
+searchInput.addEventListener("input", render);
+document.getElementById("gpuTable").addEventListener("click",(e)=>{
+  const ex = e.target.closest(".expand.more");
+  if (ex){ ex.classList.remove("more"); }
+});
+document.getElementById("gpuTable").addEventListener("blur",(e)=>{
+  const td = e.target.closest("[contenteditable]");
+  if (!td) return;
+  const tr = td.closest("tr");
+  const i = Number(tr.dataset.idx);
+  const key = td.dataset.key;
+  if (!Number.isNaN(i) && key){
+    currentFiltered()[i][key] = td.textContent.trim(); // görünür satır üzerinde düzenleme
+  }
+  render();
+}, true);
+
+document.getElementById("quickChips").addEventListener("click",(e)=>{
+  const c = e.target.closest(".chip"); if(!c) return;
+  c.classList.toggle("active"); render();
+});
+
+/* =================== Sütun görünürlüğü =================== */
+const colDefs = [...document.querySelectorAll("thead th")].map(th=>({key:th.dataset.col, title:th.textContent.trim()}));
+const colsToggle = document.getElementById("cols");
+colDefs.forEach((c,i)=>{
+  const id = "col_"+(c.key||("c"+i));
+  const label = document.createElement("label");
+  label.innerHTML = `<input type="checkbox" id="${id}" checked /> ${c.title}`;
+  colsToggle.appendChild(label);
+  label.querySelector("input").addEventListener("change",(e)=>{
+    const visible = e.target.checked;
+    const idx = i;
+    document.querySelectorAll(`#gpuTable tr`).forEach(tr=>{
+      const cell = tr.children[idx];
+      if (cell){ cell.style.display = visible ? "" : "none"; }
+    });
+  });
+});
+
+/* =================== Excel (.xlsx) dışa aktar =================== */
+function exportToExcel(){
+  const filtered = currentFiltered();
+  if (!filtered.length){ alert("Dışa aktarılacak satır yok (filtreleri kontrol et)."); return; }
+
+  // Tablo kolon sırası:
+  const cols = ["vendor","model","form_factor","process","mem_type","mem_capacity","mem_bw","compute","tgp","interconnect","nvlink_gen","nvswitch","virtual","max_per_server","cooling","best","pros","cons","notes","rack","kw","btu","tco"];
+
+  // TCO / güç kolonlarını hesaplayıp ekle
+  const price = Number(cPrice.value)||0, pue = Number(cPUE.value)||1, hours = Number(cHours.value)||0, rackGPU = Number(cGpuPerRack.value)||0;
+
+  const rowsForXlsx = filtered.map(r=>{
+    const gpuKW = powerKW(r.tgp);
+    const itKWh = gpuKW * hours;
+    const totKWh = itKWh * pue;
+    const rackKW = gpuKW * rackGPU;
+    const rackBTU = rackKW * 1000 * W_TO_BTUH;
+    const tcoTRY = price * totKWh;
+
+    return {
+      vendor: r.vendor, model: r.model, form_factor: r.form_factor, process: r.process,
+      mem_type: r.mem_type, mem_capacity: r.mem_capacity, mem_bw: r.mem_bw, compute: r.compute,
+      tgp: r.tgp, interconnect: r.interconnect, nvlink_gen: r.nvlink_gen, nvswitch: r.nvswitch,
+      virtual: r.virtual, max_per_server: r.max_per_server, cooling: r.cooling, best: r.best,
+      pros: r.pros, cons: r.cons, notes: r.notes, rack: r.rack || "—",
+      kw: rackKW>0 ? Number(rackKW.toFixed(2)) : null,
+      btu: rackBTU>0 ? Math.round(rackBTU) : null,
+      tco: tcoTRY>0 ? Math.round(tcoTRY) : null
+    };
+  });
+
+  const ws = XLSX.utils.json_to_sheet(rowsForXlsx, {header: cols});
+  // Başlıkları daha okunur yap
+  const nice = {
+    vendor:"Üretici", model:"Model", form_factor:"Form", process:"Süreç", mem_type:"Bellek Tipi",
+    mem_capacity:"Bellek", mem_bw:"Bellek BW", compute:"Hesap (özet)", tgp:"TGP",
+    interconnect:"Ara Bağ.", nvlink_gen:"NVLink Nesli", nvswitch:"NVSwitch", virtual:"MIG/vGPU",
+    max_per_server:"Sunucu/Max", cooling:"Soğutma", best:"En İyi İş Yükleri", pros:"Avantajlar",
+    cons:"Dezavantajlar", notes:"Notlar / Tipik Konfig", rack:"Raf (GPU)", kw:"kW/raf", btu:"BTU/h", tco:"Aylık TCO (₺)"
+  };
+  XLSX.utils.sheet_add_aoa(ws, [cols.map(k=>nice[k]||k)], {origin:"A1"});
+  // Otomatik kolon genişliği (yaklaşık)
+  const widths = cols.map(k=>({wch: Math.max(12, (nice[k]||k).length+2)}));
+  ws["!cols"] = widths;
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "GPU_Tablo");
+  XLSX.writeFile(wb, "gpu_sunucu_ozellikleri.xlsx");
+}
+document.getElementById("btnExport").addEventListener("click", exportToExcel);
+</script>
+</body>
+</html>
